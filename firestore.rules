@@ -1,0 +1,115 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function isPrincipal(principalId) { return signedIn() && request.auth.uid == principalId; }
+    function accessPath(principalId) { return /databases/$(database)/documents/principals/$(principalId)/access/$(request.auth.uid); }
+    function hasAccess(principalId) { return signedIn() && exists(accessPath(principalId)) && get(accessPath(principalId)).data.active == true; }
+    function role(principalId) { return hasAccess(principalId) ? get(accessPath(principalId)).data.role : null; }
+    function isSteward(principalId) { return isPrincipal(principalId) || (hasAccess(principalId) && role(principalId) == 'steward'); }
+    function moduleAllowed(principalId, module) { return isPrincipal(principalId) || (hasAccess(principalId) && get(accessPath(principalId)).data.permissions[module] == true); }
+    function ownsNewData(principalId) { return request.resource.data.principalId == principalId; }
+    function ownsExistingData(principalId) { return resource.data.principalId == principalId; }
+    function immutableOwner(principalId) { return ownsExistingData(principalId) && ownsNewData(principalId); }
+
+    match /users/{userId} {
+      allow read, create, update, delete: if signedIn() && request.auth.uid == userId;
+    }
+
+    match /principals/{principalId} {
+      allow read: if isPrincipal(principalId) || hasAccess(principalId);
+      allow create, update, delete: if isPrincipal(principalId);
+
+      match /profile/{documentId} {
+        allow read: if isPrincipal(principalId) || hasAccess(principalId);
+        allow create, update: if isPrincipal(principalId);
+        allow delete: if isPrincipal(principalId);
+      }
+
+      match /access/{userId} {
+        allow read: if isPrincipal(principalId) || (signedIn() && request.auth.uid == userId);
+        allow create, update, delete: if isPrincipal(principalId);
+      }
+
+      match /measurements/{recordId} {
+        allow read: if moduleAllowed(principalId, 'body');
+        allow create: if isSteward(principalId) && ownsNewData(principalId);
+        allow update: if isSteward(principalId) && immutableOwner(principalId);
+        allow delete: if isPrincipal(principalId) && ownsExistingData(principalId);
+      }
+      match /nutrition/{recordId} {
+        allow read: if moduleAllowed(principalId, 'nutrition');
+        allow create: if isSteward(principalId) && ownsNewData(principalId);
+        allow update: if isSteward(principalId) && immutableOwner(principalId);
+        allow delete: if isPrincipal(principalId) && ownsExistingData(principalId);
+      }
+      match /workouts/{recordId} {
+        allow read: if moduleAllowed(principalId, 'training');
+        allow create, update: if (isSteward(principalId) || moduleAllowed(principalId, 'training')) && (request.method == 'create' ? ownsNewData(principalId) : immutableOwner(principalId));
+        allow delete: if isPrincipal(principalId) && ownsExistingData(principalId);
+      }
+      match /sleep/{recordId} {
+        allow read: if moduleAllowed(principalId, 'recovery');
+        allow create, update: if isSteward(principalId) && (request.method == 'create' ? ownsNewData(principalId) : immutableOwner(principalId));
+        allow delete: if isPrincipal(principalId) && ownsExistingData(principalId);
+      }
+      match /vitals/{recordId} {
+        allow read: if moduleAllowed(principalId, 'vitals');
+        allow create, update: if isSteward(principalId) && (request.method == 'create' ? ownsNewData(principalId) : immutableOwner(principalId));
+        allow delete: if isPrincipal(principalId) && ownsExistingData(principalId);
+      }
+      match /labs/{recordId} {
+        allow read: if moduleAllowed(principalId, 'labs');
+        allow create, update: if (isSteward(principalId) || moduleAllowed(principalId, 'labs')) && (request.method == 'create' ? ownsNewData(principalId) : immutableOwner(principalId));
+        allow delete: if isPrincipal(principalId) && ownsExistingData(principalId);
+      }
+      match /tasks/{recordId} {
+        allow read: if isPrincipal(principalId) || hasAccess(principalId);
+        allow create, update: if isSteward(principalId) && (request.method == 'create' ? ownsNewData(principalId) : immutableOwner(principalId));
+        allow delete: if isPrincipal(principalId) && ownsExistingData(principalId);
+      }
+      match /completions/{recordId} {
+        allow read: if isPrincipal(principalId) || hasAccess(principalId);
+        allow create, update: if isSteward(principalId) && (request.method == 'create' ? ownsNewData(principalId) : immutableOwner(principalId));
+        allow delete: if isPrincipal(principalId) && ownsExistingData(principalId);
+      }
+      match /appointments/{recordId} {
+        allow read: if isSteward(principalId);
+        allow create: if isSteward(principalId) && ownsNewData(principalId);
+        allow update: if isSteward(principalId) && immutableOwner(principalId);
+        allow delete: if isPrincipal(principalId) && ownsExistingData(principalId);
+      }
+      match /grooming/{recordId} {
+        allow read: if moduleAllowed(principalId, 'grooming');
+        allow create, update: if isSteward(principalId) && (request.method == 'create' ? ownsNewData(principalId) : immutableOwner(principalId));
+        allow delete: if isPrincipal(principalId) && ownsExistingData(principalId);
+      }
+      match /skin/{recordId} {
+        allow read: if moduleAllowed(principalId, 'skin');
+        allow create, update: if isSteward(principalId) && (request.method == 'create' ? ownsNewData(principalId) : immutableOwner(principalId));
+        allow delete: if isPrincipal(principalId) && ownsExistingData(principalId);
+      }
+      match /wardrobe/{recordId} {
+        allow read: if moduleAllowed(principalId, 'wardrobe');
+        allow create, update: if isSteward(principalId) && (request.method == 'create' ? ownsNewData(principalId) : immutableOwner(principalId));
+        allow delete: if isPrincipal(principalId) && ownsExistingData(principalId);
+      }
+      match /events/{recordId} {
+        allow read: if moduleAllowed(principalId, 'publicImage');
+        allow create, update: if isSteward(principalId) && (request.method == 'create' ? ownsNewData(principalId) : immutableOwner(principalId));
+        allow delete: if isPrincipal(principalId) && ownsExistingData(principalId);
+      }
+      match /specialists/{recordId} { allow read, write: if isPrincipal(principalId); }
+      match /goals/{recordId} { allow read: if isPrincipal(principalId) || hasAccess(principalId); allow write: if isPrincipal(principalId) && (request.method == 'delete' || (request.method == 'create' ? ownsNewData(principalId) : immutableOwner(principalId))); }
+      match /notifications/{recordId} { allow read: if isPrincipal(principalId); allow create: if isPrincipal(principalId) && ownsNewData(principalId); allow update: if isPrincipal(principalId) && immutableOwner(principalId); allow delete: if isPrincipal(principalId); }
+      match /media/{recordId} { allow read: if isPrincipal(principalId); allow create: if isPrincipal(principalId) && ownsNewData(principalId); allow update: if isPrincipal(principalId) && immutableOwner(principalId); allow delete: if isPrincipal(principalId); }
+      match /audit/{recordId} {
+        allow read: if isPrincipal(principalId);
+        allow create: if (isPrincipal(principalId) || hasAccess(principalId)) && ownsNewData(principalId);
+        allow update, delete: if false;
+      }
+      match /{document=**} { allow read, write: if false; }
+    }
+    match /{document=**} { allow read, write: if false; }
+  }
+}

@@ -1,0 +1,20 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    function signedIn() { return request.auth != null; }
+    function isPrincipal(principalId) { return signedIn() && request.auth.uid == principalId; }
+    function accessPath(principalId) { return /databases/(default)/documents/principals/$(principalId)/access/$(request.auth.uid); }
+    function isSteward(principalId) { return signedIn() && firestore.exists(accessPath(principalId)) && firestore.get(accessPath(principalId)).data.active == true && firestore.get(accessPath(principalId)).data.role == 'steward'; }
+    function validUpload(principalId) {
+      return request.resource.size < 15 * 1024 * 1024
+        && request.resource.metadata.principalId == principalId
+        && (request.resource.contentType.matches('image/(jpeg|png|webp)') || request.resource.contentType == 'application/pdf');
+    }
+    match /principals/{principalId}/private/{mediaId}/{fileName} {
+      allow read: if isPrincipal(principalId) || isSteward(principalId);
+      allow create, update: if (isPrincipal(principalId) || isSteward(principalId)) && validUpload(principalId);
+      allow delete: if isPrincipal(principalId);
+    }
+    match /{allPaths=**} { allow read, write: if false; }
+  }
+}
